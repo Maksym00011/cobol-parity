@@ -2,44 +2,86 @@
 
 Differential verification engine for **COBOL → Java** migrations.
 
-Instead of trusting that translated code "looks right", `cobol-parity` runs both the legacy COBOL program and the candidate Java implementation on identical inputs in isolation, compares outputs field by field according to a formal module contract, shrinks failing counterexamples, measures COBOL coverage and Java mutation scores, and produces an auditable module verification certificate.
+Instead of trusting that translated code "looks right", `cobol-parity` runs the legacy COBOL program and the candidate Java implementation on identical inputs in isolation and compares every output, byte by byte and field by field, against a formal contract. Differences are clustered, shrunk to small counterexamples and reported.
 
-## Implemented Capabilities (Stages 1–6)
+## Real-world check: AWS CardDemo `CBACT04C`, unmodified
 
-1. **Contract & Copybook Engine:** parses `DISPLAY`, `COMP-3`/`PACKED-DECIMAL`, `COMP`/`BINARY`, `FILLER`, `REDEFINES`, `OCCURS`, `SIGN LEADING/TRAILING SEPARATE`, and generates exact fixed-width and native binary codecs.
-2. **Dual Execution Modes (`SUBPROGRAM` + `FILE_IO`):** runs both `CALL`-based subprograms and standalone sequential batch programs via `DD_*` bindings (`GnuCOBOL` + `Java` single-process batching).
-3. **Gotcha Catalog, Generator & Shrinking:** 7 documented COBOL semantic traps (truncation vs `ROUNDED`, silent high-order overflow, unsigned sign stripping, intermediate `COMPUTE` precision, EBCDIC collation, `COMP-3` boundaries, `REDEFINES`/group moves), boundary+random generator, batched delta-minimizer, and discrepancy clustering.
-4. **Proof of Test Strength & Auditability:** `cobc --coverage` + `gcov` COBOL branch coverage, `BigDecimalMutator` + PIT (`pitest`) Java mutation integration, approved discrepancy waivers, and SHA-256 module certificates.
-5. **Self-Healing LLM Loop & Independent Auditor Mode:** iterative repair fed with minimal counterexamples (`OpenAICompatibleClient` including local Ollama/vLLM, `AnthropicClient`, and offline `MockLLMClient`) plus standalone `cobol-parity audit` for third-party translations.
-6. **AWS CardDemo Integration:** authentic CardDemo copybooks (`CVACT01Y.cpy`, `CVTRA02Y.cpy`, `CVTRA05Y.cpy`) and `FILE_IO` batch programs verified at 100,000-input scale.
+[`CBACT04C`](examples/carddemo/cbact04c/) is the monthly interest batch job from AWS's open-source mainframe sample application. It runs here **byte-for-byte as published** (its hash is checked by the tests). It reads four VSAM-style indexed files (one with an alternate key), rewrites the account file in place, writes a transaction file, takes a JCL `PARM` and abends through `CEE3ABD`. See [PROVENANCE.md](examples/carddemo/cbact04c/PROVENANCE.md).
+
+Two Java translations were checked on CardDemo's sample data plus 500 generated scenarios (5,070 output records, 87 scenarios on abend paths):
+
+| Translation | Matching scenarios | What the tool found |
+|---|---|---|
+| [`Cbact04cIdiomatic.java`](examples/carddemo/cbact04c/java/Cbact04cIdiomatic.java): clean modern style | **0 / 501** | 1-cent rounding differences (`HALF_UP` vs truncation); it updates the last account, which the original never does; crashes on values the original silently truncates; exceptions instead of abend U999, losing already-written transactions; spaces where the original writes uninitialised storage |
+| [`Cbact04c.java`](examples/carddemo/cbact04c/java/Cbact04c.java): behaviour-preserving | **501 / 501** | Its first version also missed the uninitialised-storage bytes; fixed after the run |
+
+Full reports: [docs/results/](docs/results/). Reproduce:
+
+```bash
+.venv/bin/python examples/carddemo/cbact04c/run_cbact04c.py --candidate idiomatic --count 500
+```
+
+Two behaviours worth knowing before migrating this job:
+
+- **The last account in the file is never updated.** The `PERFORM UNTIL` loop exits before its `ELSE` branch runs, so the final account's interest is never added and its cycle totals are never reset. A "clean" rewrite silently fixes this. Whether the fix is wanted is a business decision, but it has to be made knowingly.
+- **Part of every transaction record is uninitialised memory.** `TRAN-RECORD` has no `VALUE` clauses. Under GnuCOBOL `-std=ibm` the unwritten bytes are binary zeros; on z/OS they depend on compiler and runtime options.
+
+## What exists, and how far it goes
+
+| Area | Status |
+|---|---|
+| Copybook parser and codecs (`DISPLAY`, `COMP-3`, `COMP`, `REDEFINES`, `OCCURS`, separate signs, EBCDIC overpunch) | Working, unit-tested |
+| Subprogram mode (`CALL ... USING`) and single-file batch mode | Working on the example programs in `examples/` |
+| **Batch-job mode** ([`jobs.py`](src/cobol_parity/jobs.py)): unmodified programs, several datasets, indexed files with alternate keys, I-O rewrite, JCL `PARM`, abends, frozen clock, per-run timeouts | Working on `CBACT04C` |
+| Gotcha catalog: truncation vs `ROUNDED`, silent overflow, unsigned sign loss, intermediate precision, EBCDIC collation, `COMP-3` | 6 golden COBOL/Java pairs, each caught |
+| Input generator, shrinker, discrepancy clustering | Working. The single-record generator is still tuned to the bundled examples; the CBACT04C scenario generator is program-specific |
+| COBOL line/branch coverage (`cobc --coverage` + `gcov`) | Working for subprogram/file modes, not yet for job mode |
+| Java mutation testing | Built-in BigDecimal mutator works; PIT integration only generates a Maven project and parses reports, it has not been run end to end |
+| LLM repair loop | Tested with a mock client only; no real-model run yet |
+| Waivers and SHA-256 certificates | Working |
+
+The programs under `examples/carddemo/acct_extract` and `examples/carddemo/int_calc` are **not** CardDemo programs. They were written for this repository using CardDemo copybooks.
+
+## Known limits
+
+- The oracle is GnuCOBOL, not IBM Enterprise COBOL on z/OS. Arithmetic, collating and uninitialised-storage behaviour can differ; final sign-off needs a run on the target mainframe.
+- GnuCOBOL freezes `FUNCTION CURRENT-DATE` only to the second, so timestamps are compared up to seconds.
+- On an abend, GnuCOBOL closes and flushes open files. z/OS may leave buffered output unwritten.
+- Job mode runs one scenario at a time (~150 ms per scenario with JVM start-up).
 
 ## Quickstart
 
-Requires **Python 3.12+**, **GnuCOBOL (`cobc`)**, and **JDK 21**.
+Requires **Python 3.12+**, **GnuCOBOL 3.2 (`cobc`)** built with an indexed-file handler, and **JDK 21**.
 
 ```bash
 python3.12 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
-.venv/bin/pytest -v
+.venv/bin/pytest -q
 ```
 
-### CLI Commands
+### CLI
 
 ```bash
-# 1. Verify on explicit inputs
+# Verify on explicit inputs
 .venv/bin/cobol-parity run \
   --contract examples/fee_calc/contract.yaml \
   --cobol examples/fee_calc/fee_calc.cbl \
   --java examples/fee_calc/FeeCalcGood.java \
   --inputs examples/fee_calc/sample_inputs.json
 
-# 2. Independent audit (generated inputs + COBOL coverage + Java mutation + certificate)
+# Independent audit (generated inputs + COBOL coverage + Java mutation + certificate)
 .venv/bin/cobol-parity audit \
   --contract examples/fee_calc/contract.yaml \
   --cobol examples/fee_calc/fee_calc.cbl \
   --java examples/fee_calc/FeeCalcGood.java \
   --count 200 --coverage --mutation
-
-# 3. Full 100,000-input AWS CardDemo verification demo
-.venv/bin/python examples/carddemo/run_demo.py --count 100000 --out-dir /tmp/carddemo_cert
 ```
+
+### Writing a Java translation for job mode
+
+The candidate is one `.java` file with a `main` method:
+
+- every dataset path is in `DD_<NAME>`; files are fixed-length records without separators, and indexed inputs are sorted by primary key;
+- datasets with direction `io` are rewritten in place with their final content;
+- `PARITY_PARM` holds the JCL PARM text and `PARITY_NOW` the frozen clock;
+- an abend exits with status 16 after printing `PARITY-ABEND U<code>` to stderr.

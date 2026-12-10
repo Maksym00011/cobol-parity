@@ -1,0 +1,54 @@
+# Job contract for the UNMODIFIED AWS CardDemo program CBACT04C
+# (monthly interest calculation batch job). See PROVENANCE.md.
+name: carddemo_cbact04c_interest
+program_id: CBACT04C
+source: CBACT04C.cbl
+copybook_dirs:
+  - ../cpy
+copybooks:
+  - ../cpy/CVTRA01Y.cpy
+  - ../cpy/CVACT03Y.cpy
+  - ../cpy/CVTRA02Y.cpy
+  - ../cpy/CVACT01Y.cpy
+  - ../cpy/CVTRA05Y.cpy
+# CardDemo's ASCII data keeps mainframe zoned-decimal overpunch signs ({ A-I } J-R).
+sign_encoding: ebcdic
+# JCL: EXEC PGM=CBACT04C,PARM='2022071800' -> the program uses the first 10 bytes.
+parm: "2022-07-18"
+frozen_clock: "2022-07-18T10:30:00"
+timeout_seconds: 60
+
+datasets:
+  - dd_name: TCATBALF
+    direction: input
+    organization: indexed
+    record: TRAN-CAT-BAL-RECORD
+    key: [TRANCAT-ACCT-ID, TRANCAT-TYPE-CD, TRANCAT-CD]
+  - dd_name: XREFFILE
+    direction: input
+    organization: indexed
+    record: CARD-XREF-RECORD
+    key: XREF-CARD-NUM
+    alternate_keys:
+      - XREF-ACCT-ID
+  - dd_name: DISCGRP
+    direction: input
+    organization: indexed
+    record: DIS-GROUP-RECORD
+    key: [DIS-ACCT-GROUP-ID, DIS-TRAN-TYPE-CD, DIS-TRAN-CAT-CD]
+  - dd_name: ACCTFILE
+    direction: io          # opened I-O and REWRITten: final state is compared
+    organization: indexed
+    record: ACCOUNT-RECORD
+    key: ACCT-ID
+  - dd_name: TRANSACT
+    direction: output
+    organization: sequential
+    record: TRAN-RECORD
+
+compare:
+  fields:
+    # GnuCOBOL's COB_CURRENT_DATE freezes the clock only to the second; the
+    # hundredths in FUNCTION CURRENT-DATE still move. Compare up to seconds.
+    TRAN-ORIG-TS: {prefix: 19}
+    TRAN-PROC-TS: {prefix: 19}
