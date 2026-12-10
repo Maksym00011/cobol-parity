@@ -107,6 +107,10 @@ class JobContract:
     sign_encoding: str = "ascii"
     field_rules: dict[str, FieldRule] = field(default_factory=dict)
     timeout_seconds: float = 60.0
+    # Optional sections read by other modules (job_coverage, scenario_gen).
+    coverage_config: dict[str, Any] = field(default_factory=dict)
+    generator_config: dict[str, Any] = field(default_factory=dict)
+    contract_path: Path | None = None
 
     def dataset(self, dd_name: str) -> DatasetSpec:
         for ds in self.datasets:
@@ -210,6 +214,9 @@ def load_job_contract(path: Path) -> JobContract:
         sign_encoding=sign_encoding,
         field_rules=rules,
         timeout_seconds=float(raw.get("timeout_seconds", 60)),
+        coverage_config=dict(raw.get("coverage") or {}),
+        generator_config=dict(raw.get("generator") or {}),
+        contract_path=contract_path,
     )
 
 
@@ -421,12 +428,13 @@ class _CachedBuildMixin:
 class CobolJobRunner(_CachedBuildMixin):
     """Runs an unmodified COBOL batch program under GnuCOBOL."""
 
-    def __init__(self, contract: JobContract, cobc: str = "cobc") -> None:
+    def __init__(self, contract: JobContract, cobc: str = "cobc", coverage: bool = False) -> None:
         self.contract = contract
         resolved = shutil.which(cobc)
         if resolved is None:
             raise RunnerError(f"GnuCOBOL compiler not found: {cobc!r}")
         self.cobc = resolved
+        self.coverage = coverage
         self._init_cache()
         self._program = self._compile_program()
         self._utilities: dict[tuple[str, str], Path] = {}
@@ -448,8 +456,33 @@ class CobolJobRunner(_CachedBuildMixin):
         stub = self._cache_dir / "CEE3ABD.cbl"
         stub.write_text(_CEE3ABD_STUB, encoding="ascii")
         out = self._cache_dir / "job"
-        self._cobc([driver, self.contract.source_path, stub], out)
+        # Coverage uses GnuCOBOL statement tracing rather than gcov: gcov attributes the
+        # runtime's implicit CLOSE after an abend to COBOL lines that never ran.
+        self._cobc([driver, self.contract.source_path, stub], out, ["-ftraceall"] if self.coverage else None)
+        self._hits: Counter[int] = Counter()
         return out
+
+    def reset_coverage(self) -> None:
+        self._hits = Counter()
+
+    def line_hits(self) -> dict[int, int]:
+        """Accumulated count of statements started on each source line (coverage builds only)."""
+        if not self.coverage:
+            raise RunnerError("line_hits() needs CobolJobRunner(coverage=True)")
+        return dict(self._hits)
+
+    def _collect_trace(self, trace_path: Path) -> None:
+        self.last_run_hits: Counter[int] = Counter()
+        if not trace_path.exists():
+            return
+        program = self.contract.program_id
+        pattern = re.compile(rf"^Program-Id:\s+{re.escape(program)}\s+(.*?)\s+Line:\s+(\d+)\s*$")
+        with trace_path.open(encoding="latin-1") as fh:
+            for raw in fh:
+                m = pattern.match(raw)
+                if m and not m.group(1).startswith("Entry:"):
+                    self.last_run_hits[int(m.group(2))] += 1
+        self._hits.update(self.last_run_hits)
 
     def _utility(self, ds: DatasetSpec, mode: str) -> Path:
         cache_key = (ds.dd_name, mode)
@@ -493,7 +526,13 @@ class CobolJobRunner(_CachedBuildMixin):
             if c.frozen_clock:
                 env["COB_CURRENT_DATE"] = c.frozen_clock.replace("-", "/").replace("T", " ")
 
+            trace_path = run_dir / "parity.trace"
+            if self.coverage:
+                env["COB_SET_TRACE"] = "Y"
+                env["COB_TRACE_FILE"] = str(trace_path)
             rc, stdout, stderr, timed_out = _run([str(self._program)], run_dir, env, c.timeout_seconds)
+            if self.coverage:
+                self._collect_trace(trace_path)
 
             outputs: dict[str, list[bytes]] = {}
             for ds in c.datasets:

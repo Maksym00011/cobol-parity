@@ -46,6 +46,52 @@ datasets:
     organization: sequential
     record: TRAN-RECORD
 
+generator:
+  # Fields holding the same kind of value across datasets: lookups between files
+  # are generated from shared per-scenario pools (see scenario_gen.py).
+  domains:
+    account: [ACCTFILE.ACCT-ID, XREFFILE.XREF-ACCT-ID, TCATBALF.TRANCAT-ACCT-ID]
+    group: [ACCTFILE.ACCT-GROUP-ID, DISCGRP.DIS-ACCT-GROUP-ID]
+    tran_type: [TCATBALF.TRANCAT-TYPE-CD, DISCGRP.DIS-TRAN-TYPE-CD]
+    tran_cat: [TCATBALF.TRANCAT-CD, DISCGRP.DIS-TRAN-CAT-CD]
+
+coverage:
+  # Decision outcomes that no input data can reach. Each needs a reason; anything
+  # not listed here must be covered by the scenarios.
+  exclude:
+    - text: "END-OF-FILE = 'N'"
+      paragraph: "(MAIN)"
+      outcome: "false (ELSE)"
+      reason: >-
+        Dead code: PERFORM UNTIL tests END-OF-FILE before each pass, so this ELSE
+        (the final account update) can never run. This is why the last account is
+        never rewritten.
+    - paragraphs: ["0*-OPEN", "9*-CLOSE"]
+      outcome: "false*"
+      reason: OPEN/CLOSE failure; needs I/O fault injection
+    - paragraph: 1000-TCATBALF-GET-NEXT
+      text: "= '10'"
+      outcome: "false*"
+      reason: READ NEXT status other than 00/10; needs an I/O error
+    - paragraph: 1000-TCATBALF-GET-NEXT
+      text: APPL-EOF
+      outcome: "false*"
+      reason: follows from the previous I/O-error-only outcome
+    - paragraphs: ["1050-UPDATE-ACCOUNT", "1300-B-WRITE-TX"]
+      outcome: "false*"
+      reason: REWRITE/WRITE failure; needs an I/O error
+    - paragraph: 1200-GET-INTEREST-RATE
+      text: "= '00'  OR '23'"
+      outcome: "false*"
+      reason: READ status other than 00/23; needs an I/O error
+    - paragraph: 1200-GET-INTEREST-RATE
+      text: APPL-AOK
+      outcome: "false*"
+      reason: follows from the previous I/O-error-only outcome
+    - paragraph: 9910-DISPLAY-IO-STATUS
+      outcome: "true"
+      reason: non-numeric or 9x file status; only on implementation-level I/O errors
+
 compare:
   fields:
     # GnuCOBOL's COB_CURRENT_DATE freezes the clock only to the second; the

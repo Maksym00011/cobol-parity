@@ -21,6 +21,30 @@ Full reports: [docs/results/](docs/results/). Reproduce:
 .venv/bin/python examples/carddemo/cbact04c/run_cbact04c.py --candidate idiomatic --count 500
 ```
 
+### How much of the program the scenarios exercise
+
+A green run only means something if the inputs drive the legacy program down every path. `cobol-parity` lists every decision outcome in the COBOL source: each `IF` true/false, each `EVALUATE WHEN`, and each `INVALID KEY` / `AT END` / `SIZE ERROR` branch. It then counts how often each one ran, using GnuCOBOL statement tracing.
+
+For CBACT04C that is 92 outcomes:
+
+- **30 are excluded, each with a reason in [`contract.yaml`](examples/carddemo/cbact04c/contract.yaml).**
+  - 29 handle `OPEN`/`READ`/`WRITE`/`CLOSE` failures, which input data cannot cause (they need I/O fault injection).
+  - 1 is the dead `ELSE` described below.
+- **All 62 reachable outcomes are covered.**
+
+The [generic scenario generator](src/cobol_parity/scenario_gen.py) gets there from the contract alone, with no program-specific code:
+
+1. **Shared value pools.** The contract declares which fields share values across files, e.g. the account id in the account, cross-reference and balance files. The generator draws one small pool per scenario, so lookups between files hit.
+2. **Gaps.** It then drops some records so that lookups also miss.
+3. **Numeric values.** These are biased to PICTURE limits.
+4. **Literals.** Literals from the program's own logic (`'DEFAULT'`) are mixed in.
+
+With seed 1, coverage-guided generation reached all 62 outcomes after 345 scenarios. It kept a corpus of 5 scenarios that alone reproduces full coverage ([report](docs/results/cbact04c-coverage.md)). An exclusion that execution contradicts is reported as an error.
+
+```bash
+.venv/bin/python examples/carddemo/cbact04c/coverage_cbact04c.py --budget 500
+```
+
 Two behaviours worth knowing before migrating this job:
 
 - **The last account in the file is never updated.** The `PERFORM UNTIL` loop exits before its `ELSE` branch runs, so the final account's interest is never added and its cycle totals are never reset. A "clean" rewrite silently fixes this. Whether the fix is wanted is a business decision, but it has to be made knowingly.
@@ -34,8 +58,10 @@ Two behaviours worth knowing before migrating this job:
 | Subprogram mode (`CALL ... USING`) and single-file batch mode | Working on the example programs in `examples/` |
 | **Batch-job mode** ([`jobs.py`](src/cobol_parity/jobs.py)): unmodified programs, several datasets, indexed files with alternate keys, I-O rewrite, JCL `PARM`, abends, frozen clock, per-run timeouts | Working on `CBACT04C` |
 | Gotcha catalog: truncation vs `ROUNDED`, silent overflow, unsigned sign loss, intermediate precision, EBCDIC collation, `COMP-3` | 6 golden COBOL/Java pairs, each caught |
-| Input generator, shrinker, discrepancy clustering | Working. The single-record generator is still tuned to the bundled examples; the CBACT04C scenario generator is program-specific |
-| COBOL line/branch coverage (`cobc --coverage` + `gcov`) | Working for subprogram/file modes, not yet for job mode |
+| Input generator, shrinker, discrepancy clustering | Working. The single-record generator is still tuned to the bundled examples |
+| **Multi-dataset scenario generator** ([`scenario_gen.py`](src/cobol_parity/scenario_gen.py)): cross-file value domains from the contract, coverage-guided | Reaches every reachable outcome of `CBACT04C`; not yet tried on a second job |
+| COBOL line/branch coverage (`cobc --coverage` + `gcov`) | Working for subprogram/file modes |
+| **Decision-outcome coverage for job mode** ([`cobol_structure.py`](src/cobol_parity/cobol_structure.py), [`job_coverage.py`](src/cobol_parity/job_coverage.py)): `IF`/`EVALUATE`/conditional phrases, exclusions with reasons | Working on `CBACT04C`. The decision extractor is a small tokenizer, not a full COBOL parser |
 | Java mutation testing | Built-in BigDecimal mutator works; PIT integration only generates a Maven project and parses reports, it has not been run end to end |
 | LLM repair loop | Tested with a mock client only; no real-model run yet |
 | Waivers and SHA-256 certificates | Working |
@@ -48,6 +74,8 @@ The programs under `examples/carddemo/acct_extract` and `examples/carddemo/int_c
 - GnuCOBOL freezes `FUNCTION CURRENT-DATE` only to the second, so timestamps are compared up to seconds.
 - On an abend, GnuCOBOL closes and flushes open files. z/OS may leave buffered output unwritten.
 - Job mode runs one scenario at a time (~150 ms per scenario with JVM start-up).
+- Job-mode coverage uses `-ftraceall`, not `gcov`. After an abend, `gcov` attributed the runtime's implicit `CLOSE` to COBOL lines that never ran, which made coverage look higher than it was.
+- I/O error paths (failed `OPEN`, `WRITE`, `CLOSE`) are excluded from coverage, not tested. Testing them needs fault injection, which is not built yet.
 
 ## Quickstart
 
