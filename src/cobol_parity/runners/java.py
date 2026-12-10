@@ -17,7 +17,7 @@ from cobol_parity.codec import (
     encode_record,
 )
 from cobol_parity.contract import ExecutionMode, FieldSpec, ModuleContract, PicKind
-from cobol_parity.runner import Runner, RunnerError
+from cobol_parity.runner import Runner, RunnerError, run_program
 from cobol_parity.runners.gnucobol import _read_native_file, _write_native_file
 
 _PACKAGE_RE = re.compile(r"^\s*package\s+([a-zA-Z0-9_.]+)\s*;", re.MULTILINE)
@@ -361,7 +361,7 @@ class JavaRunner(Runner):
                 out_paths[fb.dd_name] = file_path
                 env[f"DD_{fb.dd_name}"] = str(file_path)
 
-            run_res = subprocess.run(
+            run_res = run_program(
                 [str(java_bin), "-cp", str(classes_dir), main_class],
                 cwd=run_dir,
                 env=env,
@@ -401,7 +401,7 @@ class JavaRunner(Runner):
             out_path = workdir / "out.dat"
             in_path.write_text("\n".join(in_lines) + "\n", encoding="utf-8")
 
-            run_res = subprocess.run(
+            run_res = run_program(
                 [
                     str(java_bin),
                     "-cp",

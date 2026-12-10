@@ -22,11 +22,18 @@ def test_compare_exact_and_one_cent_diff() -> None:
     spec = _make_record()
     rules = CompareRule()
 
-    assert compare_outputs(
+    # Strict by default: trailing spaces are bytes in a fixed-width record.
+    assert [d.field_name for d in compare_outputs(
         spec,
         {"AMT": Decimal("12.34"), "CODE": "OK  "},
         {"AMT": Decimal("12.34"), "CODE": "OK"},
         rules,
+    )] == ["CODE"]
+    assert compare_outputs(
+        spec,
+        {"AMT": Decimal("12.34"), "CODE": "OK  "},
+        {"AMT": Decimal("12.34"), "CODE": "OK"},
+        CompareRule(trim_strings=True),
     ) == []
 
     diffs = compare_outputs(

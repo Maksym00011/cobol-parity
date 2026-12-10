@@ -183,7 +183,7 @@ class FileBinding:
 class CompareRule:
     """Field comparison rules for differential verification."""
 
-    trim_strings: bool = True
+    trim_strings: bool = False
     decimal_tolerance: Decimal = Decimal("0")
     ignore_fields: list[str] = field(default_factory=list)
 
@@ -320,7 +320,7 @@ def load_contract(path: Path) -> ModuleContract:
 
     raw_rules = raw.get("compare_rules") or {}
     compare_rules = CompareRule(
-        trim_strings=bool(raw_rules.get("trim_strings", True)),
+        trim_strings=bool(raw_rules.get("trim_strings", False)),
         decimal_tolerance=Decimal(str(raw_rules.get("decimal_tolerance", "0"))),
         ignore_fields=[str(f).upper() for f in raw_rules.get("ignore_fields", [])],
     )

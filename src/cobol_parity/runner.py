@@ -2,14 +2,28 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 from abc import ABC, abstractmethod
 from typing import Any
 
 from cobol_parity.contract import ModuleContract
 
+#: Upper bound for one program execution; override with PARITY_RUN_TIMEOUT (seconds).
+DEFAULT_RUN_TIMEOUT = float(os.environ.get("PARITY_RUN_TIMEOUT", "120"))
+
 
 class RunnerError(RuntimeError):
     """Raised when compiling or executing a legacy or candidate program fails."""
+
+
+def run_program(cmd: list[str], timeout: float | None = None, **kwargs: Any) -> subprocess.CompletedProcess:
+    """subprocess.run with a hard timeout, so a hanging translation cannot stall verification."""
+    limit = DEFAULT_RUN_TIMEOUT if timeout is None else timeout
+    try:
+        return subprocess.run(cmd, timeout=limit, **kwargs)
+    except subprocess.TimeoutExpired as exc:
+        raise RunnerError(f"Program did not finish within {limit:.0f}s: {cmd[0]}") from exc
 
 
 class Runner(ABC):

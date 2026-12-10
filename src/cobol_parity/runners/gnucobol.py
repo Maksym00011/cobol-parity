@@ -24,7 +24,7 @@ from cobol_parity.contract import (
     RecordSpec,
     UsageKind,
 )
-from cobol_parity.runner import Runner, RunnerError
+from cobol_parity.runner import Runner, RunnerError, run_program
 
 
 def _emit_fixed(lines: list[str], text: str) -> None:
@@ -327,7 +327,7 @@ class GnuCobolRunner(Runner):
                 env[f"DD_{fb.dd_name}"] = str(file_path)
                 env[f"dd_{fb.dd_name}"] = str(file_path)
 
-            run_res = subprocess.run(
+            run_res = run_program(
                 [str(bin_path)],
                 cwd=run_dir,
                 env=env,
@@ -375,7 +375,7 @@ class GnuCobolRunner(Runner):
             in_lines = [encode_record(contract.input_record, row) for row in inputs]
             (workdir / "in.dat").write_text("\n".join(in_lines) + "\n", encoding="utf-8")
 
-            run_res = subprocess.run(
+            run_res = run_program(
                 [str(bin_path)],
                 cwd=workdir,
                 capture_output=True,
