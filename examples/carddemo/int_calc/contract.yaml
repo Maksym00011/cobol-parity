@@ -1,0 +1,14 @@
+name: carddemo_int_calc
+program_id: CARDINT
+mode: file_io
+source_format: fixed
+sign_encoding: ascii
+copybook: INT-IO.cpy
+input_files:
+  - dd_name: INTIN
+    organization: sequential
+    record: CARD-INT-IN
+output_files:
+  - dd_name: INTOUT
+    organization: sequential
+    record: CARD-INT-OUT

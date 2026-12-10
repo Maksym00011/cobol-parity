@@ -1,0 +1,16 @@
+name: gotcha_05_ebcdic_collation
+program_id: G05EBCDIC
+mode: subprogram
+source_format: fixed
+input_record:
+  name: EBC-IN
+  fields:
+    - name: IN-LEFT
+      pic: "X(4)"
+    - name: IN-RIGHT
+      pic: "X(4)"
+output_record:
+  name: EBC-OUT
+  fields:
+    - name: OUT-CMP
+      pic: "X(2)"

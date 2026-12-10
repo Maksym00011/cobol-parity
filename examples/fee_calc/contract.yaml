@@ -1,0 +1,11 @@
+name: fee_calc
+program_id: FEECALC
+mode: subprogram
+source_format: fixed
+copybook: FEE-IO.cpy
+input_record: FEE-REQUEST
+output_record: FEE-RESPONSE
+compare_rules:
+  trim_strings: true
+  decimal_tolerance: "0.00"
+  ignore_fields: []

@@ -1,0 +1,86 @@
+[
+  {
+    "REQ-AMOUNT": "100.00",
+    "REQ-RATE-BPS": 150,
+    "REQ-TIER": "STD",
+    "REQ-MIN-FEE": "0.00",
+    "REQ-MAX-FEE": "0.00"
+  },
+  {
+    "REQ-AMOUNT": "33.33",
+    "REQ-RATE-BPS": 150,
+    "REQ-TIER": "STD",
+    "REQ-MIN-FEE": "0.00",
+    "REQ-MAX-FEE": "0.00"
+  },
+  {
+    "REQ-AMOUNT": "19.99",
+    "REQ-RATE-BPS": 150,
+    "REQ-TIER": "STD",
+    "REQ-MIN-FEE": "0.00",
+    "REQ-MAX-FEE": "0.00"
+  },
+  {
+    "REQ-AMOUNT": "100.00",
+    "REQ-RATE-BPS": 125,
+    "REQ-TIER": "GOLD",
+    "REQ-MIN-FEE": "0.00",
+    "REQ-MAX-FEE": "0.00"
+  },
+  {
+    "REQ-AMOUNT": "200.00",
+    "REQ-RATE-BPS": 200,
+    "REQ-TIER": "GOLD",
+    "REQ-MIN-FEE": "0.00",
+    "REQ-MAX-FEE": "0.00"
+  },
+  {
+    "REQ-AMOUNT": "10.00",
+    "REQ-RATE-BPS": 100,
+    "REQ-TIER": "STD",
+    "REQ-MIN-FEE": "1.50",
+    "REQ-MAX-FEE": "50.00"
+  },
+  {
+    "REQ-AMOUNT": "50000.00",
+    "REQ-RATE-BPS": 300,
+    "REQ-TIER": "STD",
+    "REQ-MIN-FEE": "5.00",
+    "REQ-MAX-FEE": "250.00"
+  },
+  {
+    "REQ-AMOUNT": "50000.00",
+    "REQ-RATE-BPS": 300,
+    "REQ-TIER": "GOLD",
+    "REQ-MIN-FEE": "5.00",
+    "REQ-MAX-FEE": "250.00"
+  },
+  {
+    "REQ-AMOUNT": "0.00",
+    "REQ-RATE-BPS": 150,
+    "REQ-TIER": "STD",
+    "REQ-MIN-FEE": "1.00",
+    "REQ-MAX-FEE": "10.00"
+  },
+  {
+    "REQ-AMOUNT": "-25.50",
+    "REQ-RATE-BPS": 150,
+    "REQ-TIER": "GOLD",
+    "REQ-MIN-FEE": "1.00",
+    "REQ-MAX-FEE": "10.00"
+  },
+  {
+    "REQ-AMOUNT": "123.45",
+    "REQ-RATE-BPS": 100,
+    "REQ-TIER": "STD",
+    "REQ-MIN-FEE": "0.50",
+    "REQ-MAX-FEE": "100.00"
+  },
+  {
+    "REQ-AMOUNT": "999.99",
+    "REQ-RATE-BPS": 55,
+    "REQ-TIER": "GOLD",
+    "REQ-MIN-FEE": "0.00",
+    "REQ-MAX-FEE": "0.00"
+  }
+]

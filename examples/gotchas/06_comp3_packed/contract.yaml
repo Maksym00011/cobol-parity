@@ -1,0 +1,13 @@
+name: gotcha_06_comp3_packed
+program_id: G06COMP3
+mode: file_io
+source_format: fixed
+copybook: COMP3-IO.cpy
+input_files:
+  - dd_name: INFILE
+    organization: sequential
+    record: PACKED-IN
+output_files:
+  - dd_name: OUTFILE
+    organization: sequential
+    record: PACKED-OUT

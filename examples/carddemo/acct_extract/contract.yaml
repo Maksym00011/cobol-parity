@@ -1,0 +1,16 @@
+name: carddemo_acct_extract
+program_id: CARDACCT
+mode: file_io
+source_format: fixed
+sign_encoding: ascii
+copybooks:
+  - ../cpy/CVACT01Y.cpy
+  - ACCT-OUT.cpy
+input_files:
+  - dd_name: ACCTIN
+    organization: sequential
+    record: ACCOUNT-RECORD
+output_files:
+  - dd_name: ACCTOUT
+    organization: sequential
+    record: ACCT-SUMMARY-RECORD

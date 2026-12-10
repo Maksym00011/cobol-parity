@@ -1,0 +1,18 @@
+name: gotcha_04_intermediate_precision
+program_id: G04PREC
+mode: subprogram
+source_format: fixed
+input_record:
+  name: PREC-IN
+  fields:
+    - name: IN-AMT
+      pic: "9(6)V99"
+    - name: IN-BPS
+      pic: "9(4)"
+    - name: IN-DISC-PCT
+      pic: "9(2)"
+output_record:
+  name: PREC-OUT
+  fields:
+    - name: OUT-FINAL
+      pic: "9(6)V99"

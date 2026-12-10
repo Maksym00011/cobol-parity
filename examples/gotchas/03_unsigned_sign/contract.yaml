@@ -1,0 +1,16 @@
+name: gotcha_03_unsigned_sign
+program_id: G03SIGN
+mode: subprogram
+source_format: fixed
+input_record:
+  name: SIGN-IN
+  fields:
+    - name: IN-A
+      pic: "9(5)V99"
+    - name: IN-B
+      pic: "9(5)V99"
+output_record:
+  name: SIGN-OUT
+  fields:
+    - name: OUT-DIFF
+      pic: "S9(5)V99"

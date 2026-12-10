@@ -1,0 +1,16 @@
+name: gotcha_01_truncation
+program_id: G01TRUNC
+mode: subprogram
+source_format: fixed
+input_record:
+  name: TRUNC-IN
+  fields:
+    - name: IN-AMT
+      pic: "9(5)V99"
+    - name: IN-PCT
+      pic: "9(2)V99"
+output_record:
+  name: TRUNC-OUT
+  fields:
+    - name: OUT-RES
+      pic: "9(5)V99"
