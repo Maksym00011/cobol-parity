@@ -1,0 +1,7 @@
+name: holdout_loan_risk
+program_id: LOANRISK
+mode: subprogram
+source_format: fixed
+copybook: LOAN-IO.cpy
+input_record: LOAN-REQ
+output_record: LOAN-RES

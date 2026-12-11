@@ -1,0 +1,7 @@
+name: holdout_tax_bracket
+program_id: TAXBRK
+mode: subprogram
+source_format: fixed
+copybook: TAX-IO.cpy
+input_record: TAX-REQ
+output_record: TAX-RES
