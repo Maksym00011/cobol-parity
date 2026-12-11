@@ -65,7 +65,9 @@ def test_bigdecimal_mutator_and_pitest_integration(tmp_path: Path) -> None:
         weak_oracle = legacy.run_batch(contract, weak_inputs)
         weak_mut = BigDecimalMutator().run(contract, good_java, weak_inputs, weak_oracle)
 
-        strong_inputs = InputGenerator(seed=42).generate(contract, count=80)
+        strong_inputs = InputGenerator(seed=42).generate(
+            contract, count=200, cobol_source=cobol_path.read_text(encoding="utf-8")
+        )
         strong_oracle = legacy.run_batch(contract, strong_inputs)
         strong_mut = BigDecimalMutator().run(contract, good_java, strong_inputs, strong_oracle)
 

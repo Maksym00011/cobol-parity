@@ -1,4 +1,4 @@
-"""Catalog of COBOL-to-Java semantic gotchas and targeted test value generators."""
+"""Catalog of COBOL-to-Java semantic gotchas and type-derived test value generators."""
 
 from __future__ import annotations
 
@@ -148,14 +148,17 @@ def _clamp_decimal(field: FieldSpec, value: Decimal) -> Decimal | None:
     return q
 
 
-def generate_gotcha_values(field: FieldSpec, active_gotcha_ids: set[str] | None = None) -> list[Any]:
-    """Generate trap-triggering boundary and gotcha values valid for this FieldSpec."""
+def generate_gotcha_values(
+    field: FieldSpec,
+    active_gotcha_ids: set[str] | None = None,
+) -> list[Any]:
+    """Generate purely type-derived boundary and trap values valid for this FieldSpec."""
     active = active_gotcha_ids or {g.id for g in GOTCHA_CATALOG}
 
     if field.kind == PicKind.ALPHANUMERIC:
-        raw_candidates = ["", " ", "A", "a", "0", "GOLD", "STD", "Z", "a0A", "X" * field.length]
+        raw_candidates = ["", " ", "A", "a", "0", "9"]
         if "alphanumeric_padding_and_ebcdic" in active:
-            raw_candidates.extend(["aA", "Aa", "9A", "A ", " a"])
+            raw_candidates.extend(["aA", "Aa", "0A", "A ", " a", " " * field.length, "Z" * field.length])
         seen: list[str] = []
         for s in raw_candidates:
             trimmed = s[: field.length]
@@ -163,42 +166,48 @@ def generate_gotcha_values(field: FieldSpec, active_gotcha_ids: set[str] | None 
                 seen.append(trimmed)
         return seen
 
+    ulp = Decimal(10) ** (-field.frac_digits)
     candidates: list[Decimal] = [Decimal("0")]
+
+    if field.frac_digits >= 3:
+        # Rounding midpoint x.xx5 triggers 2-decimal vs 3-decimal boundary traps.
+        candidates.extend([Decimal("0.005"), Decimal("1.005"), Decimal("0.375")])
+        if field.signed:
+            candidates.extend([Decimal("-0.005"), Decimal("-1.005")])
+    elif field.frac_digits > 0:
+        half_unit = Decimal("0.5").quantize(ulp) if field.frac_digits == 1 else Decimal("0.05")
+        candidates.extend([Decimal("37.37"), Decimal("137.37"), Decimal("1.37"), Decimal("0.37"), half_unit, Decimal("0.50"), Decimal("1.05")])
+    else:
+        # Coprime small integers expose integer division truncation vs HALF_UP.
+        candidates.extend([Decimal("37"), Decimal("13"), Decimal("7"), Decimal("3")])
+
+    candidates.extend([Decimal("1"), Decimal("2"), ulp, ulp * 2, ulp * 5])
+
     if field.min_value is not None:
         candidates.append(field.min_value)
+        if field.signed and field.min_value + ulp <= Decimal("0"):
+            candidates.append(field.min_value + ulp)
     if field.max_value is not None:
         candidates.append(field.max_value)
-        if field.max_value >= Decimal("1"):
-            candidates.append(field.max_value - Decimal("1"))
+        if field.max_value - ulp >= Decimal("0"):
+            candidates.append(field.max_value - ulp)
 
-    if field.frac_digits > 0:
-        unit = Decimal(10) ** (-field.frac_digits)
-        candidates.extend(
-            [
-                unit,
-                unit * 5,
-                Decimal("0.33"),
-                Decimal("0.99"),
-                Decimal("1.00"),
-                Decimal("19.99"),
-                Decimal("33.33"),
-                Decimal("99.95"),
-                Decimal("100.00"),
-                Decimal("123.45"),
-                Decimal("999.99"),
-                Decimal("5000.00"),
-            ]
-        )
-        if field.signed:
-            candidates.extend([Decimal("-0.01"), Decimal("-0.05"), Decimal("-1.00"), Decimal("-33.33")])
-    else:
-        candidates.extend([Decimal("1"), Decimal("5"), Decimal("10"), Decimal("55"), Decimal("125"), Decimal("150"), Decimal("333"), Decimal("999"), Decimal("5000"), Decimal("6000")])
-        if field.signed:
-            candidates.extend([Decimal("-1"), Decimal("-5"), Decimal("-100")])
+    if field.signed:
+        candidates.extend([-ulp, -(ulp * 5), Decimal("-1"), Decimal("-3")])
 
     if "silent_high_order_overflow" in active and field.max_value is not None:
-        half = (field.max_value / Decimal("2")).quantize(Decimal(10) ** (-field.frac_digits))
-        candidates.append(half)
+        half_max = (field.max_value / Decimal("2")).quantize(ulp)
+        candidates.append(half_max)
+        if half_max + ulp <= field.max_value:
+            candidates.append(half_max + ulp)
+
+    # Include clean power-of-10 magnitudes within the field's digit width
+    for exp in range(1, max(1, field.int_digits)):
+        pow10 = Decimal(10) ** exp
+        candidates.append(pow10)
+        candidates.append(pow10 - ulp)
+        if field.signed:
+            candidates.append(-pow10)
 
     valid: list[Decimal] = []
     seen_dec: set[Decimal] = set()
