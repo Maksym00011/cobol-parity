@@ -3,6 +3,7 @@
        DATA DIVISION.
        WORKING-STORAGE SECTION.
        01  WS-RATE                 PIC 9(3) VALUE 0.
+       01  WS-EFF-RATE             PIC 9(3)V999 VALUE 0.
        LINKAGE SECTION.
        COPY TAX-IO.
        PROCEDURE DIVISION USING TAX-REQ TAX-RES.
@@ -40,7 +41,7 @@
                    END-IF
                END-IF
            END-IF.
-           COMPUTE RES-TAX =
-               (REQ-INCOME * (WS-RATE + REQ-SURCHARGE)) / 100.
+           COMPUTE WS-EFF-RATE = WS-RATE + REQ-SURCHARGE.
+           COMPUTE RES-TAX = (REQ-INCOME * WS-EFF-RATE) / 100.
            MOVE 'OK' TO RES-CODE.
            GOBACK.
