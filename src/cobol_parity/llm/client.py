@@ -4,10 +4,20 @@ from __future__ import annotations
 
 import json
 import os
+import socket
+import urllib.error
 import urllib.request
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Callable
+
+
+class LLMError(RuntimeError):
+    """Raised when an LLM request fails or is misconfigured."""
+
+
+class LLMTimeoutError(LLMError, TimeoutError):
+    """Raised when an LLM request exceeds its timeout."""
 
 
 @dataclass(frozen=True)
@@ -33,6 +43,11 @@ class LLMClient(ABC):
     @abstractmethod
     def complete(self, messages: list[LLMMessage]) -> LLMResponse:
         """Return the model's completion for the given chat messages."""
+
+
+def _is_timeout_url_error(exc: urllib.error.URLError) -> bool:
+    reason = getattr(exc, "reason", None)
+    return isinstance(reason, (TimeoutError, socket.timeout)) or "timed out" in str(exc).lower()
 
 
 class OpenAICompatibleClient(LLMClient):
@@ -70,8 +85,15 @@ class OpenAICompatibleClient(LLMClient):
             headers=headers,
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except (TimeoutError, socket.timeout) as exc:
+            raise LLMTimeoutError(f"LLM call timed out after {self.timeout_seconds}s") from exc
+        except urllib.error.URLError as exc:
+            if _is_timeout_url_error(exc):
+                raise LLMTimeoutError(f"LLM call timed out after {self.timeout_seconds}s") from exc
+            raise LLMError(f"OpenAI-compatible request failed: {exc.reason}") from exc
 
         content = data["choices"][0]["message"]["content"]
         usage = data.get("usage") or {}
@@ -79,23 +101,31 @@ class OpenAICompatibleClient(LLMClient):
 
 
 class AnthropicClient(LLMClient):
-    """HTTP client for Anthropic Messages API."""
+    """HTTP client for Anthropic Messages API reading API key strictly from ANTHROPIC_API_KEY."""
+
+    DEFAULT_MODEL = "claude-sonnet-5-5"
+    SUPPORTED_MODELS = ("claude-sonnet-5-5", "claude-opus-5-5")
 
     def __init__(
         self,
-        model: str = "claude-sonnet-4-20250514",
-        api_key: str | None = None,
+        model: str = DEFAULT_MODEL,
         base_url: str = "https://api.anthropic.com/v1",
         max_tokens: int = 4096,
         timeout_seconds: float = 90.0,
     ) -> None:
         self.model = model
-        self.api_key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
         self.base_url = base_url.rstrip("/")
         self.max_tokens = max_tokens
         self.timeout_seconds = timeout_seconds
 
+    def __repr__(self) -> str:
+        return f"AnthropicClient(model={self.model!r}, timeout_seconds={self.timeout_seconds!r})"
+
     def complete(self, messages: list[LLMMessage]) -> LLMResponse:
+        api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+        if not api_key:
+            raise LLMError("ANTHROPIC_API_KEY environment variable is not set")
+
         system_parts = [m.content for m in messages if m.role == "system"]
         chat_msgs = [{"role": m.role, "content": m.content} for m in messages if m.role != "system"]
         payload: dict = {
@@ -111,13 +141,24 @@ class AnthropicClient(LLMClient):
             data=json.dumps(payload).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
-                "x-api-key": self.api_key,
+                "x-api-key": api_key,
                 "anthropic-version": "2023-06-01",
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except (TimeoutError, socket.timeout) as exc:
+            raise LLMTimeoutError(f"Anthropic request timed out after {self.timeout_seconds}s") from exc
+        except urllib.error.HTTPError as exc:
+            raise LLMError(f"Anthropic API returned HTTP {exc.code}") from exc
+        except urllib.error.URLError as exc:
+            if _is_timeout_url_error(exc):
+                raise LLMTimeoutError(
+                    f"Anthropic request timed out after {self.timeout_seconds}s"
+                ) from exc
+            raise LLMError(f"Anthropic request failed: {exc.reason}") from exc
 
         text_blocks = [b["text"] for b in data.get("content", []) if b.get("type") == "text"]
         return LLMResponse(

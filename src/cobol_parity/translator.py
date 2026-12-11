@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import tempfile
 from dataclasses import dataclass, field
 from enum import Enum
@@ -11,7 +12,7 @@ from typing import Any
 from cobol_parity.contract import ModuleContract
 from cobol_parity.engine import DifferentialEngine
 from cobol_parity.gotchas import select_relevant_gotchas
-from cobol_parity.llm.client import LLMClient, LLMMessage
+from cobol_parity.llm.client import LLMClient, LLMError, LLMMessage, LLMResponse, LLMTimeoutError
 from cobol_parity.llm.prompts import (
     build_initial_translation_prompt,
     build_repair_prompt,
@@ -43,6 +44,7 @@ class IterationLog:
     total_cases: int
     mismatched_cases: int
     shrunk_examples: list[ShrunkCounterexample] = field(default_factory=list)
+    llm_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,10 +66,37 @@ class SelfHealingTranslator:
         llm_client: LLMClient,
         shrinker_enabled: bool = True,
         max_iterations: int = 5,
+        llm_timeout_seconds: float | None = 90.0,
+        max_prompt_example_chars: int = 400,
+        max_compile_error_chars: int = 2000,
     ) -> None:
+        if max_iterations < 1:
+            raise ValueError(f"max_iterations must be >= 1, got {max_iterations}")
+        if llm_timeout_seconds is not None and llm_timeout_seconds <= 0:
+            raise ValueError(f"llm_timeout_seconds must be > 0, got {llm_timeout_seconds}")
         self.llm_client = llm_client
         self.shrinker_enabled = shrinker_enabled
         self.max_iterations = max_iterations
+        self.llm_timeout_seconds = llm_timeout_seconds
+        self.max_prompt_example_chars = max_prompt_example_chars
+        self.max_compile_error_chars = max_compile_error_chars
+
+    def _call_llm_with_timeout(self, messages: list[LLMMessage]) -> LLMResponse:
+        if self.llm_timeout_seconds is None:
+            return self.llm_client.complete(messages)
+
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(self.llm_client.complete, messages)
+        try:
+            return future.result(timeout=self.llm_timeout_seconds)
+        except concurrent.futures.TimeoutError as exc:
+            future.cancel()
+            executor.shutdown(wait=False, cancel_futures=True)
+            raise LLMTimeoutError(
+                f"LLM call timed out after {self.llm_timeout_seconds}s"
+            ) from exc
+        else:
+            executor.shutdown(wait=False)
 
     def translate_and_verify(
         self,
@@ -96,18 +125,54 @@ class SelfHealingTranslator:
             last_shrunk: list[ShrunkCounterexample] = []
 
             for step in range(1, self.max_iterations + 1):
-                if step == 1 and initial_java_source is not None:
-                    current_java = initial_java_source
-                elif step == 1:
-                    msgs = build_initial_translation_prompt(
-                        contract, cobol_source, copybook_source, gotchas, class_name
+                try:
+                    if step == 1 and initial_java_source is not None:
+                        current_java = initial_java_source
+                    elif step == 1:
+                        msgs = build_initial_translation_prompt(
+                            contract, cobol_source, copybook_source, gotchas, class_name
+                        )
+                        current_java = extract_java_code(
+                            self._call_llm_with_timeout(msgs).content
+                        )
+                    else:
+                        msgs = build_repair_prompt(
+                            current_java,
+                            last_compile_err,
+                            last_report,
+                            last_shrunk,
+                            max_example_chars=self.max_prompt_example_chars,
+                            max_error_chars=self.max_compile_error_chars,
+                        )
+                        current_java = extract_java_code(
+                            self._call_llm_with_timeout(msgs).content
+                        )
+                except (LLMTimeoutError, LLMError) as exc:
+                    iterations.append(
+                        IterationLog(
+                            iteration=step,
+                            java_source=current_java,
+                            compile_error=last_compile_err,
+                            matched_cases=last_report.matched_cases if last_report else 0,
+                            total_cases=len(inputs),
+                            mismatched_cases=(
+                                last_report.mismatched_cases if last_report else len(inputs)
+                            ),
+                            llm_error=str(exc),
+                        )
                     )
-                    current_java = extract_java_code(self.llm_client.complete(msgs).content)
-                else:
-                    msgs = build_repair_prompt(
-                        current_java, last_compile_err, last_report, last_shrunk
+                    status = (
+                        TranslationStatus.COMPILE_FAILED
+                        if last_report is None
+                        else TranslationStatus.NEEDS_HUMAN
                     )
-                    current_java = extract_java_code(self.llm_client.complete(msgs).content)
+                    return TranslationResult(
+                        status=status,
+                        class_name=class_name,
+                        final_java_source=current_java,
+                        final_report=last_report,
+                        iterations=iterations,
+                    )
 
                 with tempfile.TemporaryDirectory(prefix="cobol_parity_heal_") as tmp:
                     java_path = Path(tmp) / f"{class_name}.java"
@@ -136,6 +201,8 @@ class SelfHealingTranslator:
                             )
                         )
                         continue
+                    finally:
+                        candidate_runner.close()
 
                     if report.passed:
                         iterations.append(
@@ -179,7 +246,6 @@ class SelfHealingTranslator:
                             shrunk_examples=shrunk_examples,
                         )
                     )
-                    candidate_runner.close()
 
             status = (
                 TranslationStatus.COMPILE_FAILED

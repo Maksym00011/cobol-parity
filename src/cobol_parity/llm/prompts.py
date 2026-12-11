@@ -11,6 +11,17 @@ from cobol_parity.report import VerificationReport
 from cobol_parity.shrinker import ShrunkCounterexample
 
 _JAVA_FENCE_RE = re.compile(r"```(?:java)?\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
+_TRUNC_MARKER = "... [truncated]"
+
+
+def _truncate(text: str, max_chars: int) -> str:
+    if max_chars <= 0:
+        return ""
+    if len(text) <= max_chars:
+        return text
+    if max_chars <= len(_TRUNC_MARKER):
+        return text[:max_chars]
+    return text[: max_chars - len(_TRUNC_MARKER)] + _TRUNC_MARKER
 
 
 def extract_java_code(text: str) -> str:
@@ -83,18 +94,23 @@ def build_repair_prompt(
     compile_error: str | None,
     report: VerificationReport | None,
     shrunk_examples: list[ShrunkCounterexample],
+    max_examples: int = 5,
+    max_example_chars: int = 400,
+    max_error_chars: int = 2000,
+    max_prompt_chars: int = 12000,
 ) -> list[LLMMessage]:
-    """Build repair feedback containing compile error or minimal counterexamples."""
+    """Build repair feedback containing truncated compile errors or minimal counterexamples."""
     system = (
         "You are fixing a Java translation of a COBOL module to achieve 100% differential parity. "
         "Return the complete corrected Java 21 source file in a ```java code block."
     )
 
     if compile_error:
+        clipped_err = _truncate(compile_error, max_error_chars)
         body = f"""The previous Java code failed to compile or run:
 
 ```
-{compile_error}
+{clipped_err}
 ```
 
 Previous Java code:
@@ -107,26 +123,30 @@ Fix the compilation/runtime error and preserve exact COBOL semantics."""
         assert report is not None
         examples_text: list[str] = []
         if shrunk_examples:
-            for idx, ex in enumerate(shrunk_examples, start=1):
+            for idx, ex in enumerate(shrunk_examples[:max_examples], start=1):
                 diffs_str = "; ".join(
                     f"{d.field_name}: COBOL={d.expected!r}, Java={d.actual!r}"
                     for d in ex.field_diffs
                 )
-                examples_text.append(
-                    f"{idx}. Minimal input={ex.minimal_input} -> {diffs_str}"
-                )
+                line = f"{idx}. Minimal input={ex.minimal_input} -> {diffs_str}"
+                examples_text.append(_truncate(line, max_example_chars))
         else:
-            for diff in report.diffs[:5]:
+            for diff in report.diffs[:max_examples]:
                 diffs_str = "; ".join(
                     f"{d.field_name}: COBOL={d.expected!r}, Java={d.actual!r}"
                     for d in diff.field_diffs
                 )
-                examples_text.append(f"- Input={diff.input_data} -> {diffs_str}")
+                line = f"- Input={diff.input_data} -> {diffs_str}"
+                examples_text.append(_truncate(line, max_example_chars))
 
+        examples_block = _truncate(
+            "\n".join(examples_text),
+            max(max_example_chars, max_examples * max_example_chars),
+        )
         body = f"""Differential verification failed ({report.matched_cases}/{report.total_cases} matched, {report.mismatched_cases} mismatched).
 
 Minimal counterexamples where COBOL and your Java diverge:
-{chr(10).join(examples_text)}
+{examples_block}
 
 Previous Java code:
 ```java
@@ -135,4 +155,5 @@ Previous Java code:
 
 Identify the exact COBOL semantic difference (e.g., truncation vs HALF_UP, silent overflow, unsigned sign stripping, intermediate precision, EBCDIC collation) and return the full fixed Java class."""
 
+    body = _truncate(body, max_prompt_chars)
     return [LLMMessage(role="system", content=system), LLMMessage(role="user", content=body)]
