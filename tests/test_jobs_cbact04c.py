@@ -84,6 +84,14 @@ def test_faithful_translation_is_equivalent(contract, cobol) -> None:
     assert report.legacy_abends > 0  # the scenarios do reach the abend paths
 
 
+def test_blind_llm_translation_is_equivalent(contract, cobol) -> None:
+    """Written by a model that saw only the COBOL, copybooks and contract (docs/llm-runs.md)."""
+    scenarios = [sample_scenario(contract)] + random_scenarios(contract, 40, seed=7)
+    with JavaJobRunner(contract, CASE / "java" / "Cbact04cBlind.java") as java:
+        report = JobEngine(contract, cobol, java).verify(scenarios)
+    assert report.passed, report.format_markdown()
+
+
 def test_idiomatic_translation_is_caught(contract, cobol) -> None:
     scenarios = [sample_scenario(contract)] + random_scenarios(contract, 40, seed=7)
     with JavaJobRunner(contract, CASE / "java" / "Cbact04cIdiomatic.java") as java:

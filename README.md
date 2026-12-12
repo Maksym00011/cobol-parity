@@ -14,6 +14,7 @@ Two Java translations were checked on CardDemo's sample data plus 500 generated 
 |---|---|---|
 | [`Cbact04cIdiomatic.java`](examples/carddemo/cbact04c/java/Cbact04cIdiomatic.java): clean modern style | **0 / 501** | 1-cent rounding differences (`HALF_UP` vs truncation); it updates the last account, which the original never does; crashes on values the original silently truncates; exceptions instead of abend U999, losing already-written transactions; spaces where the original writes uninitialised storage |
 | [`Cbact04c.java`](examples/carddemo/cbact04c/java/Cbact04c.java): behaviour-preserving | **501 / 501** | Its first version also missed the uninitialised-storage bytes; fixed after the run |
+| [`Cbact04cBlind.java`](examples/carddemo/cbact04c/java/Cbact04cBlind.java): **blind LLM translation**, model saw only the COBOL, copybooks and contract | **114 / 801 → 801 / 801** after one repair round | Correct on its first attempt on arithmetic, abends, return codes and the never-updated last account. It wrote spaces where the original writes uninitialised storage; fixed from the diff report alone. See [docs/llm-runs.md](docs/llm-runs.md) |
 
 Full reports: [docs/results/](docs/results/). Reproduce:
 
