@@ -48,6 +48,38 @@ Reproduce the check:
 .venv/bin/python examples/carddemo/cbact04c/run_cbact04c.py --candidate examples/carddemo/cbact04c/java/Cbact04cBlind.java --count 500
 ```
 
+## CBTRN02C: blind translation (2026-12-13)
+
+This used the same setup as for CBACT04C:
+- a **new** sub-agent with no context, so it had not seen the CBACT04C lesson;
+- only the COBOL, the copybooks, the contract without the coverage/generator sections, and [PROTOCOL.md](blind/cbtrn02c/PROTOCOL.md).
+
+The scenarios were CardDemo's sample data plus 500 from the contract-driven generator (seed 1): 501 scenarios, 13,739 output records and 56 legacy abends.
+
+| Round | Input to the model | Matching scenarios | Discrepancies |
+|---|---|---|---|
+| 1 | COBOL, copybooks, contract, protocol | **220 / 501** | `TRANFILE` `FILLER@330` (281 scenarios) and `TCATBALF` `FILLER@28` of newly created balance records (29 scenarios): spaces where the original has binary zeros |
+| 2 | + the verifier's report (2 clusters, one example each) | **501 / 501** | none |
+| check | 300 new scenarios (seed 99), which cover 67/67 reachable outcomes | **300 / 300** | none |
+
+The fix changed the starting value of the FILLER areas to binary zeros: 5 diff lines.
+
+**What the model got right blind.** It found all of these from the source alone:
+- the duplicate-transaction-id abend that leaves balances already updated;
+- 103 overwriting 102;
+- record buffers that keep the previous record after a failed READ;
+- `INITIALIZE` skipping FILLER;
+- high-order truncation on every `ADD`;
+- byte-for-byte `MOVE`s;
+- return code 4.
+
+**Same blind spot as the CBACT04C run.** It again assumed that storage without a `VALUE` clause starts as spaces. It again fixed this from the report alone.
+
+The limits listed for the CBACT04C run apply unchanged:
+- same model family as the tool's author;
+- isolation enforced by instruction, not a sandbox;
+- repair round done by hand.
+
 ## Gotcha suite: live API run
 
 [`tests/test_llm_live.py`](../tests/test_llm_live.py) (`@pytest.mark.live`) runs `SelfHealingTranslator` with `AnthropicClient` (default `claude-sonnet-5-5`, override with `COBOL_PARITY_LIVE_MODEL`) on the 6 gotcha programs. **Not run yet:** it needs `ANTHROPIC_API_KEY`.

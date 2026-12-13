@@ -1,0 +1,104 @@
+# Job contract for the UNMODIFIED AWS CardDemo program CBTRN02C
+# (daily transaction posting batch job). See PROVENANCE.md.
+name: carddemo_cbtrn02c_post
+program_id: CBTRN02C
+source: CBTRN02C.cbl
+copybook_dirs:
+  - ../cpy
+copybooks:
+  - ../cpy/CVTRA06Y.cpy
+  - ../cpy/CVTRA05Y.cpy
+  - ../cpy/CVACT03Y.cpy
+  - ../cpy/CVACT01Y.cpy
+  - ../cpy/CVTRA01Y.cpy
+  - DALYREJS.cpy
+sign_encoding: ebcdic
+# The JCL step has no PARM.
+frozen_clock: "2022-07-18T10:30:00"
+timeout_seconds: 60
+
+datasets:
+  - dd_name: DALYTRAN
+    direction: input
+    organization: sequential
+    record: DALYTRAN-RECORD
+  - dd_name: TRANFILE
+    direction: output      # indexed, opened OUTPUT, written with random-access WRITE
+    organization: indexed
+    record: TRAN-RECORD
+    key: TRAN-ID
+  - dd_name: XREFFILE
+    direction: input
+    organization: indexed
+    record: CARD-XREF-RECORD
+    key: XREF-CARD-NUM
+  - dd_name: DALYREJS
+    direction: output
+    organization: sequential
+    record: PARITY-REJECT-RECORD
+  - dd_name: ACCTFILE
+    direction: io
+    organization: indexed
+    record: ACCOUNT-RECORD
+    key: ACCT-ID
+  - dd_name: TCATBALF
+    direction: io          # REWRITE of existing records and WRITE of new ones
+    organization: indexed
+    record: TRAN-CAT-BAL-RECORD
+    key: [TRANCAT-ACCT-ID, TRANCAT-TYPE-CD, TRANCAT-CD]
+
+compare:
+  fields:
+    # GnuCOBOL freezes FUNCTION CURRENT-DATE only to the second.
+    TRAN-PROC-TS: {prefix: 19}
+
+generator:
+  domains:
+    card: [DALYTRAN.DALYTRAN-CARD-NUM, XREFFILE.XREF-CARD-NUM]
+    account: [XREFFILE.XREF-ACCT-ID, ACCTFILE.ACCT-ID, TCATBALF.TRANCAT-ACCT-ID]
+    tran_type: [DALYTRAN.DALYTRAN-TYPE-CD, TCATBALF.TRANCAT-TYPE-CD]
+    tran_cat: [DALYTRAN.DALYTRAN-CAT-CD, TCATBALF.TRANCAT-CD]
+
+coverage:
+  # Decision outcomes that no input data can reach, each with its reason.
+  exclude:
+    - line: 203
+      outcome: "false (no ELSE)"
+      reason: >-
+        Dead branch: PERFORM UNTIL END-OF-FILE = 'Y' already guarantees
+        END-OF-FILE = 'N' here (the source is pinned by hash, so the line is stable).
+    - paragraphs: ["0*-OPEN", "9*-CLOSE"]
+      outcome: "false*"
+      reason: OPEN/CLOSE failure; needs I/O fault injection
+    - paragraph: 1000-DALYTRAN-GET-NEXT
+      text: "= '10'"
+      outcome: "false*"
+      reason: sequential READ status other than 00/10; needs an I/O error
+    - paragraph: 1000-DALYTRAN-GET-NEXT
+      text: APPL-EOF
+      outcome: "false*"
+      reason: follows from the previous I/O-error-only outcome
+    - paragraph: 2500-WRITE-REJECT-REC
+      outcome: "false*"
+      reason: sequential WRITE failure; needs an I/O error
+    - paragraph: 2700-UPDATE-TCATBAL
+      text: "STATUS = '00'  OR '23'"
+      outcome: "false*"
+      reason: READ status other than 00/23; needs an I/O error
+    - paragraph: 2700-UPDATE-TCATBAL
+      text: APPL-AOK
+      outcome: "false*"
+      reason: follows from the previous I/O-error-only outcome
+    - paragraphs: ["2700-A-CREATE-TCATBAL-REC", "2700-B-UPDATE-TCATBAL-REC"]
+      outcome: "false*"
+      reason: >-
+        WRITE/REWRITE of a balance record the program has just found missing
+        (WRITE) or just read or written (REWRITE); fails only on an I/O error
+    - paragraph: 2800-UPDATE-ACCOUNT-REC
+      outcome: INVALID KEY
+      reason: >-
+        REWRITE of the account record read by the same key in 1500-B-LOOKUP-ACCT;
+        it cannot be missing. Reason code 109 is unreachable.
+    - paragraph: 9910-DISPLAY-IO-STATUS
+      outcome: "true"
+      reason: non-numeric or 9x file status; only on implementation-level I/O errors

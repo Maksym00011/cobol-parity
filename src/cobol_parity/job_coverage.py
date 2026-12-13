@@ -30,8 +30,11 @@ class Exclusion:
     outcome: str | None
     text: str | None
     reason: str
+    line: int | None = None  # pin to one decision when the same text appears twice
 
     def matches(self, decision: Decision, label: str) -> bool:
+        if self.line is not None and decision.line != self.line:
+            return False
         if self.paragraphs and not any(fnmatch.fnmatch(decision.paragraph.upper(), p) for p in self.paragraphs):
             return False
         if self.outcome is not None and not fnmatch.fnmatch(label, self.outcome):
@@ -51,6 +54,7 @@ def parse_exclusions(config: dict) -> list[Exclusion]:
                 outcome=raw.get("outcome"),
                 text=raw.get("text"),
                 reason=str(raw.get("reason") or "no reason given"),
+                line=int(raw["line"]) if raw.get("line") is not None else None,
             )
         )
     return out

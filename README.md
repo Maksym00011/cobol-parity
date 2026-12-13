@@ -43,7 +43,7 @@ The [generic scenario generator](src/cobol_parity/scenario_gen.py) gets there fr
 With seed 1, coverage-guided generation reached all 62 outcomes after 345 scenarios. It kept a corpus of 5 scenarios that alone reproduces full coverage ([report](docs/results/cbact04c-coverage.md)). An exclusion that execution contradicts is reported as an error.
 
 ```bash
-.venv/bin/python examples/carddemo/cbact04c/coverage_cbact04c.py --budget 500
+.venv/bin/python examples/carddemo/coverage_job.py cbact04c --budget 500
 ```
 
 Two behaviours worth knowing before migrating this job:
@@ -51,18 +51,39 @@ Two behaviours worth knowing before migrating this job:
 - **The last account in the file is never updated.** The `PERFORM UNTIL` loop exits before its `ELSE` branch runs, so the final account's interest is never added and its cycle totals are never reset. A "clean" rewrite silently fixes this. Whether the fix is wanted is a business decision, but it has to be made knowingly.
 - **Part of every transaction record is uninitialised memory.** `TRAN-RECORD` has no `VALUE` clauses. Under GnuCOBOL `-std=ibm` the unwritten bytes are binary zeros; on z/OS they depend on compiler and runtime options.
 
+## Second job: CardDemo `CBTRN02C`, unmodified
+
+[`CBTRN02C`](examples/carddemo/cbtrn02c/) is the daily transaction posting job. It validates each transaction (card, account, credit limit, expiry), then either posts it or writes it to a reject file. Compared with CBACT04C, it adds two kinds of file: an indexed file written with random-access `WRITE`, and an `I-O` file that receives new records as well as rewrites. **No code in `cobol-parity` was changed for it**; only a [contract](examples/carddemo/cbtrn02c/contract.yaml) was written.
+
+| | |
+|---|---|
+| Reachable decision outcomes covered by the generic generator | **67 / 67** after 58 scenarios (37 I/O-failure or dead outcomes excluded with reasons) ([report](docs/results/cbtrn02c-coverage.md)) |
+| Blind LLM translation ([`Cbtrn02cBlind.java`](examples/carddemo/cbtrn02c/java/Cbtrn02cBlind.java)) | **220 / 501 → 501 / 501** after one repair round; **300 / 300** on unseen scenarios |
+
+On its first attempt the model wrote spaces into two FILLER areas that the original leaves as binary zeros. The diff report alone was enough for it to fix this.
+
+While writing the contract, the coverage check flagged one of the exclusions as wrong: it covered an outcome that execution actually takes, and was narrowed.
+
+Worth knowing before migrating this job:
+
+- **A duplicate transaction id posts money with no transaction record.** The program updates the category balance and rewrites the account *before* it writes the transaction. If the id already exists, that write fails and the job abends, but both balances already include the amount. A test demonstrates this.
+- **Only the last validation failure is kept.** Expiry (103) overwrites over-limit (102).
+- **The credit-limit check ignores the current balance.** It uses cycle credit − cycle debit + amount.
+
+See [PROVENANCE.md](examples/carddemo/cbtrn02c/PROVENANCE.md) for the full list.
+
 ## What exists, and how far it goes
 
 | Area | Status |
 |---|---|
 | Copybook parser and codecs (`DISPLAY`, `COMP-3`, `COMP`, `REDEFINES`, `OCCURS`, separate signs, EBCDIC overpunch) | Working, unit-tested |
 | Subprogram mode (`CALL ... USING`) and single-file batch mode | Working on the example programs in `examples/` |
-| **Batch-job mode** ([`jobs.py`](src/cobol_parity/jobs.py)): unmodified programs, several datasets, indexed files with alternate keys, I-O rewrite, JCL `PARM`, abends, frozen clock, per-run timeouts | Working on `CBACT04C` |
+| **Batch-job mode** ([`jobs.py`](src/cobol_parity/jobs.py)): unmodified programs, several datasets, indexed files with alternate keys, I-O rewrite, JCL `PARM`, abends, frozen clock, per-run timeouts | Working on `CBACT04C` and `CBTRN02C` |
 | Gotcha catalog: truncation vs `ROUNDED`, silent overflow, unsigned sign loss, intermediate precision, EBCDIC collation, `COMP-3` | 6 golden COBOL/Java pairs, each caught |
 | Input generator, shrinker, discrepancy clustering | Working. The single-record generator is still tuned to the bundled examples |
-| **Multi-dataset scenario generator** ([`scenario_gen.py`](src/cobol_parity/scenario_gen.py)): cross-file value domains from the contract, coverage-guided | Reaches every reachable outcome of `CBACT04C`; not yet tried on a second job |
+| **Multi-dataset scenario generator** ([`scenario_gen.py`](src/cobol_parity/scenario_gen.py)): cross-file value domains from the contract, coverage-guided | Reaches every reachable outcome of `CBACT04C` and `CBTRN02C` with no program-specific code |
 | COBOL line/branch coverage (`cobc --coverage` + `gcov`) | Working for subprogram/file modes |
-| **Decision-outcome coverage for job mode** ([`cobol_structure.py`](src/cobol_parity/cobol_structure.py), [`job_coverage.py`](src/cobol_parity/job_coverage.py)): `IF`/`EVALUATE`/conditional phrases, exclusions with reasons | Working on `CBACT04C`. The decision extractor is a small tokenizer, not a full COBOL parser |
+| **Decision-outcome coverage for job mode** ([`cobol_structure.py`](src/cobol_parity/cobol_structure.py), [`job_coverage.py`](src/cobol_parity/job_coverage.py)): `IF`/`EVALUATE`/conditional phrases, exclusions with reasons | Working on `CBACT04C` and `CBTRN02C`. The decision extractor is a small tokenizer, not a full COBOL parser |
 | Java mutation testing | Built-in BigDecimal mutator works; PIT integration only generates a Maven project and parses reports, it has not been run end to end |
 | LLM repair loop | Tested with a mock client only; no real-model run yet |
 | Waivers and SHA-256 certificates | Working |

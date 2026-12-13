@@ -1,6 +1,6 @@
-"""Coverage-guided scenario generation for CBACT04C, using only the job contract.
+"""Coverage-guided scenario generation for a CardDemo job, using only its contract.
 
-    .venv/bin/python examples/carddemo/cbact04c/coverage_cbact04c.py --budget 500 \
+    .venv/bin/python examples/carddemo/coverage_job.py cbact04c --budget 500 \
         --out docs/results/cbact04c-coverage.md
 """
 
@@ -19,12 +19,13 @@ HERE = Path(__file__).resolve().parent
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("case", help="example folder under examples/carddemo, e.g. cbact04c")
     ap.add_argument("--budget", type=int, default=500, help="max scenarios to generate")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", type=Path, help="write the Markdown report here")
     args = ap.parse_args()
 
-    contract = load_job_contract(HERE / "contract.yaml")
+    contract = load_job_contract(HERE / args.case / "contract.yaml")
     gen = ScenarioGenerator(contract, seed=args.seed)
     started = time.monotonic()
     result = guided_generation(contract, gen.scenario, budget=args.budget, patience=args.budget)
