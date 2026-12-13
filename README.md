@@ -1,5 +1,7 @@
 # cobol-parity
 
+[![CI](https://github.com/Maksym00011/cobol-parity/actions/workflows/ci.yml/badge.svg)](https://github.com/Maksym00011/cobol-parity/actions/workflows/ci.yml)
+
 Differential verification engine for **COBOL → Java** migrations.
 
 Instead of trusting that translated code "looks right", `cobol-parity` runs the legacy COBOL program and the candidate Java implementation on identical inputs in isolation and compares every output, byte by byte and field by field, against a formal contract. Differences are clustered, shrunk to small counterexamples and reported.

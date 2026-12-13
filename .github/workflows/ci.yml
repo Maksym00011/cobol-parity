@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GNUCOBOL_VERSION: "3.2"
+  # sha256 of gnucobol-3.2.tar.xz as published on ftp.gnu.org
+  GNUCOBOL_SHA256: "3bb48af46ced4779facf41fdc2ee60e4ccb86eaa99d010b36685315df39c2ee2"
+  GNUCOBOL_PREFIX: /home/runner/gnucobol
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install build dependencies for GnuCOBOL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgmp-dev libdb-dev libncurses-dev libjson-c-dev libxml2-dev
+
+      - name: Cache GnuCOBOL build
+        id: gnucobol-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.GNUCOBOL_PREFIX }}
+          key: gnucobol-${{ env.GNUCOBOL_VERSION }}-bdb-ubuntu-24.04-v1
+
+      - name: Build GnuCOBOL ${{ env.GNUCOBOL_VERSION }} with the BDB indexed-file handler
+        if: steps.gnucobol-cache.outputs.cache-hit != 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o gnucobol.tar.xz "https://ftp.gnu.org/gnu/gnucobol/gnucobol-${GNUCOBOL_VERSION}.tar.xz"
+          echo "${GNUCOBOL_SHA256}  gnucobol.tar.xz" | sha256sum -c -
+          tar xf gnucobol.tar.xz
+          cd "gnucobol-${GNUCOBOL_VERSION}"
+          ./configure --prefix="$GNUCOBOL_PREFIX" --with-db
+          make -j"$(nproc)"
+          make install
+
+      - name: Put GnuCOBOL on the path
+        run: |
+          echo "$GNUCOBOL_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$GNUCOBOL_PREFIX/lib" >> "$GITHUB_ENV"
+
+      - name: Show toolchain
+        run: |
+          cobc --version | head -1
+          cobc --info | grep -i "indexed file handler"
+          javac -version
+          gcov --version | head -1
+
+      - name: Install cobol-parity
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run tests (live LLM tests excluded)
+        run: pytest -q -m "not live"
