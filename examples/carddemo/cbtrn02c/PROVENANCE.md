@@ -8,6 +8,7 @@
 | `data/acctdata.txt`, `data/cardxref.txt`, `data/tcatbal.txt` | same repository, `app/data/ASCII/` (copies of the files under `../cbact04c/data/`) | None |
 | `DALYREJS.cpy` | written for cobol-parity | Layout of the reject record. The program builds it inline as `DALYTRAN-RECORD` followed by an 80-byte validation trailer. |
 | `contract.yaml`, `cbtrn02c_data.py` | written for cobol-parity | — |
+| `java/Cbtrn02cBlind.java` | written blind by a fresh Claude sub-agent from the COBOL, copybooks and contract only (`docs/llm-runs.md`) | — |
 
 CardDemo is licensed under the Apache License 2.0 (`../LICENSE`).
 

@@ -1,0 +1,14 @@
+cobol-parity
+Copyright 2026 The cobol-parity authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes files from AWS CardDemo
+(https://github.com/aws-samples/aws-mainframe-modernization-carddemo):
+the COBOL programs, copybooks and sample data under examples/carddemo/.
+They are used unmodified under the Apache License, Version 2.0, and
+carry this notice:
+
+  Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+See examples/carddemo/*/PROVENANCE.md for the exact files and the upstream commit.

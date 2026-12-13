@@ -4,6 +4,22 @@ Differential verification engine for **COBOL → Java** migrations.
 
 Instead of trusting that translated code "looks right", `cobol-parity` runs the legacy COBOL program and the candidate Java implementation on identical inputs in isolation and compares every output, byte by byte and field by field, against a formal contract. Differences are clustered, shrunk to small counterexamples and reported.
 
+It is an independent verifier: it does not care who or what produced the Java, whether a person, a commercial translator or an LLM.
+
+## At a glance
+
+Two batch jobs from AWS's open-source mainframe sample application [CardDemo](https://github.com/aws-samples/aws-mainframe-modernization-carddemo) run here **unmodified**. Their hashes are checked by the tests. Each job has its own contract; nothing else is program-specific.
+
+| | [`CBACT04C`](examples/carddemo/cbact04c/) interest calculation | [`CBTRN02C`](examples/carddemo/cbtrn02c/) transaction posting |
+|---|---|---|
+| Reachable decision outcomes covered by generated scenarios | **62 / 62** | **67 / 67** |
+| "Clean" hand-written Java translation | **0 / 501** scenarios match | — |
+| **Blind LLM translation**: first attempt → after one round of feeding back the diff report | **114 / 801 → 801 / 801** | **220 / 501 → 501 / 501** |
+| Blind translation on scenarios it never saw | 300 / 300 | 300 / 300 |
+| Legacy behaviour a migration would silently change | the last account is never updated; uninitialised bytes in every transaction record | a duplicate transaction id posts the money but writes no transaction record |
+
+In the blind runs the model saw only the COBOL source, the copybooks and the contract. It never saw the answer: only the tool's discrepancy report. The setup and its limits are in [docs/llm-runs.md](docs/llm-runs.md).
+
 ## Real-world check: AWS CardDemo `CBACT04C`, unmodified
 
 [`CBACT04C`](examples/carddemo/cbact04c/) is the monthly interest batch job from AWS's open-source mainframe sample application. It runs here **byte-for-byte as published** (its hash is checked by the tests). It reads four VSAM-style indexed files (one with an alternate key), rewrites the account file in place, writes a transaction file, takes a JCL `PARM` and abends through `CEE3ABD`. See [PROVENANCE.md](examples/carddemo/cbact04c/PROVENANCE.md).
@@ -85,7 +101,7 @@ See [PROVENANCE.md](examples/carddemo/cbtrn02c/PROVENANCE.md) for the full list.
 | COBOL line/branch coverage (`cobc --coverage` + `gcov`) | Working for subprogram/file modes |
 | **Decision-outcome coverage for job mode** ([`cobol_structure.py`](src/cobol_parity/cobol_structure.py), [`job_coverage.py`](src/cobol_parity/job_coverage.py)): `IF`/`EVALUATE`/conditional phrases, exclusions with reasons | Working on `CBACT04C` and `CBTRN02C`. The decision extractor is a small tokenizer, not a full COBOL parser |
 | Java mutation testing | Built-in BigDecimal mutator works; PIT integration only generates a Maven project and parses reports, it has not been run end to end |
-| LLM repair loop | Tested with a mock client only; no real-model run yet |
+| LLM repair loop | Two blind translations were repaired from the diff report: a sub-agent, with the round trip done by hand ([docs/llm-runs.md](docs/llm-runs.md)). `SelfHealingTranslator` with the Anthropic API has been tested with a mock client only |
 | Waivers and SHA-256 certificates | Working |
 
 The programs under `examples/carddemo/acct_extract` and `examples/carddemo/int_calc` are **not** CardDemo programs. They were written for this repository using CardDemo copybooks.
@@ -135,3 +151,9 @@ The candidate is one `.java` file with a `main` method:
 - datasets with direction `io` are rewritten in place with their final content;
 - `PARITY_PARM` holds the JCL PARM text and `PARITY_NOW` the frozen clock;
 - an abend exits with status 16 after printing `PARITY-ABEND U<code>` to stderr.
+
+The full protocol handed to the blind translators is in [docs/blind/](docs/blind/).
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). The COBOL programs, copybooks and sample data under `examples/carddemo/` come from AWS CardDemo, also Apache 2.0, and are used unmodified.

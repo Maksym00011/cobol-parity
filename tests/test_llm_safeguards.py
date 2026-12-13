@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from decimal import Decimal
 from pathlib import Path
@@ -76,8 +77,13 @@ def test_translator_enforces_llm_timeout_with_slow_mock() -> None:
         contract, count=10, cobol_source=cobol_path.read_text(encoding="utf-8")
     )
 
+    # The mock blocks until released (at most 30 s). Without the 0.05 s timeout the
+    # translator would wait at least that long, so a generous bound below still proves
+    # the timeout fired, even on a loaded machine where compiling COBOL is slow.
+    release = threading.Event()
+
     def _slow_responder(_msgs: list[LLMMessage], _attempt: int) -> str:
-        time.sleep(2.0)
+        release.wait(30.0)
         return "public class SlowGen {}"
 
     slow_mock = MockLLMClient(responder=_slow_responder)
@@ -94,7 +100,8 @@ def test_translator_enforces_llm_timeout_with_slow_mock() -> None:
         class_name="SlowGen",
     )
     elapsed = time.monotonic() - t0
-    assert elapsed < 1.5
+    release.set()  # let the abandoned worker thread finish
+    assert elapsed < 20.0
     assert res.status == TranslationStatus.COMPILE_FAILED
     assert len(res.iterations) == 1
     assert res.iterations[0].llm_error is not None

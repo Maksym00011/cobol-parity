@@ -7,6 +7,7 @@
 | `data/*.txt` | same repository, `app/data/ASCII/` | None |
 | `contract.yaml`, `scenarios.py`, `run_cbact04c.py` | written for cobol-parity | — |
 | `java/Cbact04c.java`, `java/Cbact04cIdiomatic.java` | written for cobol-parity by Claude (an AI model) | — |
+| `java/Cbact04cBlind.java` | written blind by a fresh Claude sub-agent from the COBOL, copybooks and contract only (`docs/llm-runs.md`) | — |
 
 CardDemo is licensed under the Apache License 2.0 (`../LICENSE`).
 
@@ -20,10 +21,10 @@ cobol-parity does not edit the program. It adds three things around it:
 - loaders and unloaders that turn flat files into GnuCOBOL indexed files (VSAM KSDS
   stand-ins, including the alternate key on `XREFFILE`) and back.
 
-## About the two Java translations
+## About the Java translations
 
-Neither translation was produced blind, so they show what the tool catches, not how well
-an LLM translates. A blind run through the LLM repair loop is separate work.
+The first two translations were not produced blind, so they show what the tool catches,
+not how well an LLM translates. `Cbact04cBlind.java` was: see `docs/llm-runs.md`.
 
 - `Cbact04cIdiomatic.java` is written the way modernization code usually looks: grouped
   loop, `HALF_UP` rounding, exceptions. It reads as correct.
