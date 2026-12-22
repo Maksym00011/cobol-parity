@@ -1,0 +1,52 @@
+name: Docker image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: cobol-parity
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Follow the guide with a mounted folder, as a non-root user
+        run: |
+          cp -R examples/tutorial "$RUNNER_TEMP/mine" && cd "$RUNNER_TEMP/mine"
+          parity() { docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" cobol-parity "$@"; }
+          parity job check --contract contract.yaml --data data
+          parity job coverage --contract contract.yaml --report reports/coverage.md
+          parity job verify --contract contract.yaml --java java/ShipFee.java --data data
+          test -s reports/coverage.md
+          # The first attempt must be rejected with exit code 1 (2 would mean the tool itself failed).
+          code=0
+          parity job verify --contract contract.yaml --java java/ShipFeeFirst.java --data data \
+            --save-failures failures || code=$?
+          test "$code" -eq 1
+          test -s failures/scenario-0/actual/INVOICES.json
+
+      - name: Real CardDemo job from the bundled examples
+        run: |
+          docker run --rm cobol-parity job verify \
+            --contract /examples/carddemo/cbtrn02c/contract.yaml \
+            --java /examples/carddemo/cbtrn02c/java/Cbtrn02cBlind.java --count 50

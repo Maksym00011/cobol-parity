@@ -8,6 +8,22 @@ Instead of trusting that translated code "looks right", `cobol-parity` runs the 
 
 It is an independent verifier: it does not care who or what produced the Java, whether a person, a commercial translator or an LLM.
 
+## Try it
+
+With Docker, nothing else to install. The first build compiles GnuCOBOL, so it takes several minutes:
+
+```bash
+docker build -t cobol-parity https://github.com/Maksym00011/cobol-parity.git
+```
+
+```bash
+docker run --rm cobol-parity job verify --contract /examples/carddemo/cbact04c/contract.yaml --java /examples/carddemo/cbact04c/java/Cbact04cIdiomatic.java --count 50
+```
+
+This compares AWS's interest-calculation job with a clean-looking Java rewrite and reports where they differ.
+
+**To check your own program, follow [Verify your own program](docs/verify-your-program.md).** You write one YAML contract; no Python is needed.
+
 ## At a glance
 
 Two batch jobs from AWS's open-source mainframe sample application [CardDemo](https://github.com/aws-samples/aws-mainframe-modernization-carddemo) run here **unmodified**. Their hashes are checked by the tests. Each job has its own contract; nothing else is program-specific.
@@ -61,7 +77,7 @@ The [generic scenario generator](src/cobol_parity/scenario_gen.py) gets there fr
 With seed 1, coverage-guided generation reached all 62 outcomes after 345 scenarios. It kept a corpus of 5 scenarios that alone reproduces full coverage ([report](docs/results/cbact04c-coverage.md)). An exclusion that execution contradicts is reported as an error.
 
 ```bash
-.venv/bin/python examples/carddemo/coverage_job.py cbact04c --budget 500
+.venv/bin/cobol-parity job coverage --contract examples/carddemo/cbact04c/contract.yaml
 ```
 
 Two behaviours worth knowing before migrating this job:
@@ -110,6 +126,7 @@ The programs under `examples/carddemo/acct_extract` and `examples/carddemo/int_c
 
 ## Known limits
 
+- Job mode runs one fixed-format batch program with fixed-length sequential or indexed files. `EXEC SQL` (DB2), `EXEC CICS`, called subprograms, variable-length records and relative files are not supported.
 - The oracle is GnuCOBOL, not IBM Enterprise COBOL on z/OS. Arithmetic, collating and uninitialised-storage behaviour can differ; final sign-off needs a run on the target mainframe.
 - GnuCOBOL freezes `FUNCTION CURRENT-DATE` only to the second, so timestamps are compared up to seconds.
 - On an abend, GnuCOBOL closes and flushes open files. z/OS may leave buffered output unwritten.
@@ -130,6 +147,11 @@ python3.12 -m venv .venv
 ### CLI
 
 ```bash
+# Verify an unmodified batch job (see docs/verify-your-program.md)
+.venv/bin/cobol-parity job verify \
+  --contract examples/tutorial/contract.yaml \
+  --java examples/tutorial/java/ShipFee.java
+
 # Verify on explicit inputs
 .venv/bin/cobol-parity run \
   --contract examples/fee_calc/contract.yaml \
@@ -145,7 +167,7 @@ python3.12 -m venv .venv
   --count 200 --coverage --mutation
 ```
 
-### Writing a Java translation for job mode
+### Java translations in job mode
 
 The candidate is one `.java` file with a `main` method:
 

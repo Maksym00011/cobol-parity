@@ -13,6 +13,7 @@ from cobol_parity.contract import load_contract
 from cobol_parity.coverage import measure_cobol_coverage
 from cobol_parity.engine import DifferentialEngine
 from cobol_parity.generator import InputGenerator
+from cobol_parity.job_cli import add_job_parser, run_job_command
 from cobol_parity.llm.client import AnthropicClient, LLMClient, OpenAICompatibleClient
 from cobol_parity.mutation import run_mutation_suite
 from cobol_parity.runners.gnucobol import GnuCobolRunner
@@ -59,6 +60,9 @@ def build_parser() -> argparse.ArgumentParser:
     audit_parser.add_argument("--cert-md", type=Path, default=None, help="Write Markdown certificate path")
     audit_parser.add_argument("--json", action="store_true", help="Print certificate JSON to stdout")
 
+    # Batch jobs: unmodified programs with several datasets
+    add_job_parser(subparsers)
+
     # Stage 5: self-healing LLM translation loop
     tr_parser = subparsers.add_parser(
         "translate",
@@ -88,6 +92,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "job":
+            return run_job_command(args)
+
         if args.command == "run":
             contract = load_contract(args.contract)
             inputs = json.loads(args.inputs.read_text(encoding="utf-8"))
