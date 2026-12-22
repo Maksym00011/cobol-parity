@@ -65,7 +65,7 @@ class _Frame:
     line: int = 0
 
 
-def _code_lines(source: str, source_format: str) -> list[tuple[int, str]]:
+def code_lines(source: str, source_format: str) -> list[tuple[int, str]]:
     out = []
     for no, raw in enumerate(source.splitlines(), start=1):
         if source_format == "fixed":
@@ -84,7 +84,7 @@ def _procedure_tokens(source: str, source_format: str) -> tuple[list[_Token], di
     text_at: dict[int, str] = {}
     in_proc = False
     current_para = "(main)"
-    for no, code in _code_lines(source, source_format):
+    for no, code in code_lines(source, source_format):
         upper = code.upper()
         if not in_proc:
             if "PROCEDURE DIVISION" in upper:

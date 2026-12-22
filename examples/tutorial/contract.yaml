@@ -1,0 +1,27 @@
+# Job contract for the tutorial in docs/verify-your-program.md.
+name: tutorial_shipfee
+program_id: SHIPFEE
+source: SHIPFEE.cbl
+copybook_dirs: [cpy]
+copybooks: [cpy/ORDER.cpy, cpy/CUSTOMER.cpy, cpy/INVOICE.cpy]
+sign_encoding: ebcdic
+
+datasets:
+  - dd_name: ORDERS
+    direction: input
+    organization: sequential
+    record: ORDER-RECORD
+  - dd_name: CUSTFILE
+    direction: input
+    organization: indexed
+    record: CUSTOMER-RECORD
+    key: CUST-ID
+  - dd_name: INVOICES
+    direction: output
+    organization: sequential
+    record: INVOICE-RECORD
+
+generator:
+  domains:
+    # The same customer ids must appear in both files, or no lookup ever succeeds.
+    customer: [ORDERS.ORDER-CUST-ID, CUSTFILE.CUST-ID]

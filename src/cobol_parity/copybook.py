@@ -265,6 +265,8 @@ def parse_copybook(text: str, source_format: str = "fixed") -> dict[str, RecordS
             redefine_groups[-1][1] if redefine_groups else None
         )
 
+        if re.search(r"\bDEPENDING\b", rest_no_literals, re.IGNORECASE):
+            raise UnsupportedCobolFeatureError(f"OCCURS DEPENDING ON is not supported: {stmt!r}")
         occurs_match = _OCCURS_RE.search(rest_no_literals)
         occurs = int(occurs_match.group(1)) if occurs_match else 1
         if occurs <= 0:

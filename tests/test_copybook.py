@@ -145,3 +145,9 @@ def test_parse_copybook_stage2_comp3_redefines_occurs_filler_sign() -> None:
 def test_parse_copybook_rejects_unsupported_clauses(snippet: str) -> None:
     with pytest.raises(UnsupportedCobolFeatureError):
         parse_copybook(snippet, source_format="fixed")
+
+
+def test_occurs_depending_on_is_rejected_instead_of_read_as_one_item() -> None:
+    cpy = "       01  R.\n           05  A PIC X OCCURS 1 TO 5 TIMES DEPENDING ON N.\n"
+    with pytest.raises(UnsupportedCobolFeatureError, match="DEPENDING"):
+        parse_copybook(cpy)

@@ -273,6 +273,8 @@ class JobResult:
     timed_out: bool
     stdout: str
     stderr: str
+    # Datasets whose size is not a whole number of records: DD name -> size in bytes.
+    malformed: dict[str, int] = field(default_factory=dict)
 
     @property
     def abended(self) -> bool:
@@ -604,10 +606,16 @@ class JavaJobRunner(_CachedBuildMixin):
             rc, stdout, stderr, timed_out = _run(cmd, run_dir, env, c.timeout_seconds)
 
             outputs: dict[str, list[bytes]] = {}
+            malformed: dict[str, int] = {}
             for ds in c.datasets:
                 if ds.is_result:
                     path = paths[ds.dd_name]
                     raw = path.read_bytes() if path.exists() else b""
+                    if len(raw) % ds.record_length:
+                        # A finding about the candidate, not a reason to stop the run.
+                        malformed[ds.dd_name] = len(raw)
+                        outputs[ds.dd_name] = []
+                        continue
                     outputs[ds.dd_name] = sort_by_primary_key(ds, split_records(ds, raw))
             return JobResult(
                 outputs=outputs,
@@ -616,6 +624,7 @@ class JavaJobRunner(_CachedBuildMixin):
                 timed_out=timed_out,
                 stdout=stdout,
                 stderr=stderr,
+                malformed=malformed,
             )
 
 
@@ -709,6 +718,15 @@ def compare_results(contract: JobContract, scenario_index: int, exp: JobResult, 
         )
     for ds in contract.datasets:
         if not ds.is_result:
+            continue
+        if ds.dd_name in act.malformed:
+            diffs.append(
+                JobDiff(
+                    scenario_index, ds.dd_name, None, "FILE-LENGTH",
+                    f"records of {ds.record_length} bytes", f"{act.malformed[ds.dd_name]} bytes in total",
+                    "not a whole number of records",
+                )
+            )
             continue
         e_recs = exp.outputs.get(ds.dd_name, [])
         a_recs = act.outputs.get(ds.dd_name, [])
